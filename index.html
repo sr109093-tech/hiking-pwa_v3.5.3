@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <title>K-Path v3.5</title>
+    <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@600;800&family=Black+Han+Sans&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <style>
+        :root {
+            --blue:#0081C8; --red:#EE334E; --purple:#9A66E4; --yellow:#FCB131;
+            --black:#081C15; --white:#FFFFFF; --green:#1B4332; --gray:#f5f5f5;
+        }
+        * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+        body { margin:0; font-family:'Pretendard', sans-serif; background:var(--black); color:var(--white); overflow:hidden; }
+
+        /* [1] 메인 4분할 화면 디자인 */
+        #mainDashboard { 
+            display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; 
+            height: 100vh; width: 100vw; position: fixed; top: 0; left: 0; z-index: 2000;
+            background: var(--black); transition: transform 0.5s ease;
+        }
+        .dash-item { 
+            display: flex; flex-direction: column; align-items: center; justify-content: center; 
+            border: 0.5px solid rgba(255,255,255,0.1); cursor: pointer; position: relative;
+        }
+        .dash-item i { font-size: 40px; margin-bottom: 10px; }
+        .dash-item span { font-family: 'Black Han Sans'; font-size: 20px; }
+        
+        /* 사용자 프로필 아이콘 (요청사항: 등록 시 사진/이모지로 변경되는 부분) */
+        #userIconContainer { 
+            width: 80px; height: 80px; border-radius: 50%; background: var(--green); 
+            display: flex; align-items: center; justify-content: center; overflow: hidden; border: 3px solid var(--white); margin-bottom: 10px;
+        }
+        #userIconContainer img { width: 100%; height: 100%; object-fit: cover; }
+        #userIconContainer span { font-size: 40px; font-family: sans-serif; }
+
+        /* [2] 지도 화면 구성 */
+        #mapContainer { height: 100vh; width: 100vw; position: relative; }
+        #map { width: 100%; height: 100%; }
+
+        /* 지도 위 상단 바 (운동 상태 바) */
+        .status-bar { 
+            position: absolute; top: 20px; left: 10px; right: 10px; z-index: 1000;
+            background: rgba(0,0,0,0.7); backdrop-filter: blur(5px); border-radius: 15px;
+            display: flex; justify-content: space-around; padding: 10px;
+        }
+        .status-item { text-align: center; }
+        .status-val { display: block; font-weight: 800; color: var(--yellow); }
+        .status-lbl { font-size: 10px; opacity: 0.7; }
+
+        /* 지도 컨트롤 버튼들 (카메라, 현재위치, 지도전환) */
+        .map-controls { position: absolute; right: 15px; top: 100px; z-index: 1000; display: flex; flex-direction: column; gap: 15px; }
+        .ctrl-btn { width: 50px; height: 50px; border-radius: 50%; background: white; color: black; display: flex; align-items: center; justify-content: center; font-size: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.3); border: none; cursor: pointer; }
+
+        /* 하단 탭 바 */
+        .tab-bar { position: fixed; bottom: 0; width: 100%; height: 70px; background: var(--green); display: flex; justify-content: space-around; align-items: center; z-index: 1500; border-radius: 20px 20px 0 0; }
+        .tab-item { text-align: center; flex: 1; font-size: 12px; opacity: 0.6; }
+        .tab-item.active { opacity: 1; font-weight: 800; }
+
+        /* 패널 공통 */
+        .panel { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--black); z-index: 3000; display: none; padding: 20px; padding-top: 60px; overflow-y: auto; }
+        .close-btn { position: absolute; top: 20px; right: 20px; font-size: 30px; }
+
+        /* 모달 (사용자 등록) */
+        .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 4000; display: none; align-items: center; justify-content: center; padding: 20px; }
+        .modal-content { background: var(--green); width: 100%; max-width: 400px; border-radius: 25px; padding: 30px; }
+        .emoji-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 20px 0; }
+        .emoji-box { font-size: 30px; padding: 10px; text-align: center; border-radius: 10px; cursor: pointer; }
+        .emoji-box.selected { background: var(--yellow); }
+    </style>
+</head>
+<body>
+
+<div id="mainDashboard">
+    <div class="dash-item" onclick="ModuleUI.goToMap()" style="background:var(--blue)">
+        <i>📍</i><span>트레킹 시작</span>
+    </div>
+    <div class="dash-item" onclick="ModuleUI.showPanel('history')" style="background:var(--red)">
+        <i>📜</i><span>활동 기록</span>
+    </div>
+    <div class="dash-item" onclick="ModuleUI.showPanel('settings')" style="background:var(--purple)">
+        <i>⚙️</i><span>환경 설정</span>
+    </div>
+    <div class="dash-item" onclick="ModuleUser.openModal()" style="background:var(--green)">
+        <div id="userIconContainer">👤</div>
+        <span>이용자 정보</span>
+    </div>
+</div>
+
+<div id="mapContainer">
+    <div id="map"></div>
+    
+    <div class="status-bar">
+        <div class="status-item"><span id="statDist" class="status-val">0.00</span><span class="status-lbl">거리(km)</span></div>
+        <div class="status-item"><span id="statTime" class="status-val">00:00</span><span class="status-lbl">시간</span></div>
+        <div class="status-item"><span id="statSpeed" class="status-val">0.0</span><span class="status-lbl">속도(km/h)</span></div>
+    </div>
+
+    <div class="map-controls">
+        <button class="ctrl-btn" onclick="ModuleMap.toggleLayers()">🗺️</button>
+        <button class="ctrl-btn" onclick="alert('카메라 실행')">📷</button>
+        <button class="ctrl-btn" onclick="ModuleMap.centerUser()">🎯</button>
+    </div>
+
+    <button id="mainActionBtn" onclick="ModuleGPS.toggle()" style="position:absolute; bottom:100px; left:50%; transform:translateX(-50%); width:80px; height:80px; border-radius:50%; background:var(--red); border:none; color:white; font-weight:800; z-index:1100; box-shadow:0 0 20px rgba(0,0,0,0.5);">START</button>
+</div>
+
+<div class="tab-bar">
+    <div class="tab-item" onclick="ModuleUI.goHome()">🏠<br>홈</div>
+    <div class="tab-item active">📍<br>지도</div>
+    <div class="tab-item" onclick="ModuleUI.showPanel('history')">📜<br>기록</div>
+</div>
+
+<div id="historyPanel" class="panel">
+    <div class="close-btn" onclick="ModuleUI.closePanel()">×</div>
+    <h2>트레킹 기록</h2>
+    <div id="recordList">기록이 없습니다.</div>
+</div>
+
+<div id="settingsPanel" class="panel">
+    <div class="close-btn" onclick="ModuleUI.closePanel()">×</div>
+    <h2>환경 설정</h2>
+    <p>버전: v3.5 (Design Restored)</p>
+</div>
+
+<div id="userModal" class="modal">
+    <div class="modal-content">
+        <h2 style="margin-top:0">이용자 등록</h2>
+        <input type="text" id="inputName" placeholder="이름을 입력하세요" style="width:100%; padding:15px; border-radius:10px; border:none; margin-bottom:15px;">
+        <div class="emoji-grid" id="emojiGrid"></div>
+        <div style="margin-bottom:20px;">
+            <label style="font-size:12px; opacity:0.8;">또는 프로필 사진 업로드</label><br>
+            <input type="file" id="inputFile" accept="image/*" style="margin-top:10px;">
+        </div>
+        <button onclick="ModuleUser.save()" style="width:100%; padding:15px; background:var(--yellow); border:none; border-radius:10px; font-weight:800;">저장하기</button>
+        <p onclick="ModuleUser.closeModal()" style="text-align:center; margin-top:15px; opacity:0.6; cursor:pointer;">취소</p>
+    </div>
+</div>
+
+<script>
+/* -----------------------------------------------------------
+   GPS 모듈 (Wake Lock & 필터링 적용)
+----------------------------------------------------------- */
+const ModuleGPS = {
+    watchId: null, pts: [], isTracking: false, startTime: null, wakeLock: null,
+    
+    async toggle() {
+        const btn = document.getElementById('mainActionBtn');
+        if(!this.isTracking) {
+            this.start();
+            btn.innerText = "STOP"; btn.style.background = "var(--black)";
+        } else {
+            this.stop();
+            btn.innerText = "START"; btn.style.background = "var(--red)";
+        }
+    },
+    async start() {
+        if ('wakeLock' in navigator) { try { this.wakeLock = await navigator.wakeLock.request('screen'); } catch(e){} }
+        this.isTracking = true; this.startTime = Date.now();
+        this.watchId = navigator.geolocation.watchPosition(
+            (pos) => {
+                if(pos.coords.accuracy > 50) return; // 정확도 필터링
+                const p = { lat: pos.coords.latitude, lng: pos.coords.longitude, alt: pos.coords.altitude || 0, time: new Date().toISOString() };
+                this.pts.push(p);
+                ModuleMap.update(this.pts);
+                this.updateStats();
+            },
+            null, { enableHighAccuracy: true }
+        );
+    },
+    stop() {
+        navigator.geolocation.clearWatch(this.watchId);
+        if(this.wakeLock) this.wakeLock.release();
+        this.isTracking = false;
+        alert('트레킹이 종료되었습니다.');
+    },
+    updateStats() {
+        // 거리/속도 계산 로직... (생략)
+        document.getElementById('statDist').innerText = (this.pts.length * 0.005).toFixed(2); // 임시 계산
+    }
+};
+
+/* -----------------------------------------------------------
+   지도 모듈
+----------------------------------------------------------- */
+const ModuleMap = {
+    map: null, path: null, marker: null,
+    init() {
+        this.map = L.map('map', { zoomControl: false, attributionControl: false }).setView([37.5665, 126.9780], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(this.map);
+    },
+    update(pts) {
+        const latlngs = pts.map(p => [p.lat, p.lng]);
+        if(this.path) this.map.removeLayer(this.path);
+        this.path = L.polyline(latlngs, { color: 'red', weight: 5 }).addTo(this.map);
+        const last = latlngs[latlngs.length-1];
+        if(!this.marker) this.marker = L.circleMarker(last, {radius:7, color:'#fff', fillColor:'#0081C8', fillOpacity:1}).addTo(this.map);
+        else this.marker.setLatLng(last);
+        this.map.panTo(last);
+    },
+    centerUser() { if(this.marker) this.map.setView(this.marker.getLatLng(), 17); },
+    toggleLayers() { alert('위성 지도로 전환 기능'); }
+};
+
+/* -----------------------------------------------------------
+   UI 제어 모듈
+----------------------------------------------------------- */
+const ModuleUI = {
+    goToMap() { document.getElementById('mainDashboard').style.transform = 'translateY(-100%)'; },
+    goHome() { document.getElementById('mainDashboard').style.transform = 'translateY(0)'; },
+    showPanel(id) { document.getElementById(id + 'Panel').style.display = 'block'; },
+    closePanel() { document.querySelectorAll('.panel').forEach(p => p.style.display = 'none'); }
+};
+
+/* -----------------------------------------------------------
+   사용자 관리 모듈 (이모지/사진 반영 로직 핵심)
+----------------------------------------------------------- */
+const ModuleUser = {
+    emojis: ['👨‍🦳','🏃','🧗','🚶','⛰️','🐕','☀️','🍀'],
+    selectedEmoji: '👨‍🦳',
+
+    init() {
+        const grid = document.getElementById('emojiGrid');
+        this.emojis.forEach(e => {
+            const div = document.createElement('div');
+            div.className = 'emoji-box';
+            div.innerText = e;
+            div.onclick = () => {
+                document.querySelectorAll('.emoji-box').forEach(b => b.classList.remove('selected'));
+                div.classList.add('selected');
+                this.selectedEmoji = e;
+                document.getElementById('inputFile').value = ""; 
+            };
+            grid.appendChild(div);
+        });
+        this.load();
+    },
+    openModal() { document.getElementById('userModal').style.display = 'flex'; },
+    closeModal() { document.getElementById('userModal').style.display = 'none'; },
+    
+    save() {
+        const name = document.getElementById('inputName').value;
+        const file = document.getElementById('inputFile').files[0];
+        
+        if(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                this.apply({ name, type: 'img', val: e.target.result });
+            };
+            reader.readAsDataURL(file);
+        } else {
+            this.apply({ name, type: 'emoji', val: this.selectedEmoji });
+        }
+        this.closeModal();
+    },
+    apply(data) {
+        localStorage.setItem('kpath_user', JSON.stringify(data));
+        const container = document.getElementById('userIconContainer');
+        if(data.type === 'img') {
+            container.innerHTML = `<img src="${data.val}">`;
+        } else {
+            container.innerHTML = `<span>${data.val}</span>`;
+        }
+    },
+    load() {
+        const saved = localStorage.getItem('kpath_user');
+        if(saved) this.apply(JSON.parse(saved));
+    }
+};
+
+window.onload = () => {
+    ModuleMap.init();
+    ModuleUser.init();
+};
+</script>
+</body>
+</html>
